@@ -2,7 +2,11 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="スカイアイル3D">
+<meta name="theme-color" content="#0b0f1f">
+<link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="apple-touch-icon.png">
 <title>スカイアイル・サバイバル 3D</title>
 <meta name="claude:search" content="8人で戦う3Dのオリジナル・サバイバルバトル。ルームを作れば同じページを開いた友達とオンライン対戦もできる（空いた枠はボット）。自分の目線（一人称）で見回して戦い、後ろからの視点にも切り替えられる。ジャンプで高低差を越え、初期装備はなく、スタート地点を囲む5個の宝箱とマップ中の宝箱からランダムな武器を集めて戦う。カウントダウンで一斉にスタートし、宝箱は途中で補充される。効果音つき。空に浮かぶ島々のステージと、お城と城下町、川、砂漠、雪山、迷路がある王国の谷ステージを選べる。宝箱から武器や防具、ボム、特殊アイテム、宝物庫のカードキーを集め、最後の1人を目指す。バトルロイヤル系のミニゲーム。">
 <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;800&display=swap" rel="stylesheet">
@@ -17,7 +21,13 @@ header p{margin:2px 0 0;color:#b9c2de;font-size:14px}
 #wrap{position:relative;width:calc(100% - 20px);max-width:1100px;aspect-ratio:16/9;max-height:80vh;border-radius:14px;overflow:hidden;box-shadow:0 0 0 3px #2c3560,0 18px 50px #0008;touch-action:none;user-select:none;-webkit-user-select:none}
 @media(max-width:600px){#wrap{aspect-ratio:3/4}}
 canvas{display:block;width:100%;height:100%;cursor:crosshair;position:absolute;inset:0}
-#wrap{background:#8cc8ef}
+#wrap{background:#8cc8ef;-webkit-touch-callout:none}
+html.full,html.full body{height:100%;overflow:hidden;overscroll-behavior:none;background:#0b0f1f}
+html.full header,html.full footer{display:none}
+html.full #wrap{position:fixed;top:env(safe-area-inset-top);left:env(safe-area-inset-left);right:env(safe-area-inset-right);bottom:env(safe-area-inset-bottom);width:auto;height:auto;max-width:none;max-height:none;aspect-ratio:auto;border-radius:0;box-shadow:none}
+.opts{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin:0 0 10px}
+.opts button{font:800 13px "M PLUS Rounded 1c",sans-serif;color:#fff;background:#ffffff18;border:2px solid #ffffff40;border-radius:999px;padding:5px 14px;cursor:pointer}
+#iosTip{font-size:12px;color:#ffd23f;margin:0 0 10px}#iosTip[hidden]{display:none}
 #bar{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);display:flex;gap:5px}
 .slot[hidden]{display:none!important}
 .slot{width:58px;height:58px;border-radius:10px;border:3px solid #ffffff40;background:#0b0f1fcc;color:#fff;font:800 11px "M PLUS Rounded 1c",sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer;padding:0;line-height:1.15}
@@ -78,6 +88,8 @@ header{position:relative}.mute{position:absolute;right:14px;top:16px;font:800 14
   <button id="specL" class="spec" hidden aria-label="前の人を観戦">◀</button><button id="specR" class="spec" hidden aria-label="次の人を観戦">▶</button>
   <div class="ov" id="title"><div class="card">
     <h2>8人のサバイバル</h2>
+    <div class="opts"><button id="fsb">全画面：オフ</button><button id="snd2">音：オン</button></div>
+    <p id="iosTip" hidden>Safariのバーも消したいときは、共有ボタン →「ホーム画面に追加」してから、ホーム画面のアイコンで開いてね</p>
     <div class="mode"><button id="mSolo" class="tab on">ひとりで（ボット戦）</button><button id="mOn" class="tab">友達とオンライン</button></div>
     <div id="online" class="online" hidden>
       <label class="row">なまえ <input id="nick" maxlength="10" autocomplete="off"></label>
@@ -1208,8 +1220,27 @@ function musicStart(){
       step++;next+=st}},60)}
 function musicStop(){if(BGM){clearInterval(BGM);BGM=null}}
 function ac(){if(!AC){try{AC=new(window.AudioContext||window.webkitAudioContext)()}catch(err){}}if(AC&&AC.state==='suspended')AC.resume().catch(()=>{});return AC}
-function toggleSnd(){muted=!muted;$('snd').textContent=muted?'音：オフ':'音：オン';if(!muted)ac()}
-$('snd').onclick=toggleSnd;
+function toggleSnd(){muted=!muted;$('snd').textContent=$('snd2').textContent=muted?'音：オフ':'音：オン';if(!muted)ac()}
+$('snd').onclick=toggleSnd;$('snd2').onclick=toggleSnd;
+// ---------- full screen ----------
+const touchDev=matchMedia('(pointer:coarse)').matches||'ontouchstart' in window;
+const standalone=matchMedia('(display-mode: standalone)').matches||matchMedia('(display-mode: fullscreen)').matches||navigator.standalone===true;
+const isIOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+function setFull(on,real){document.documentElement.classList.toggle('full',on);$('fsb').textContent=on?'全画面：オン':'全画面：オフ';
+  const d=document,el=d.documentElement;
+  if(real&&on&&!d.fullscreenElement&&!d.webkitFullscreenElement){try{const r=(el.requestFullscreen||el.webkitRequestFullscreen);if(r){const pr=r.call(el,{navigationUI:'hide'});if(pr&&pr.catch)pr.catch(()=>{})}}catch(err){}}
+  if(real&&!on&&(d.fullscreenElement||d.webkitFullscreenElement)){try{(d.exitFullscreen||d.webkitExitFullscreen).call(d)}catch(err){}}
+  setTimeout(resize,60);setTimeout(()=>{scrollTo(0,0);resize()},400)}
+$('fsb').onclick=()=>setFull(!document.documentElement.classList.contains('full'),true);
+if(touchDev||standalone)setFull(true,false);
+$('iosTip').hidden=!(isIOS&&!standalone&&window.top===window.self);
+$('go').addEventListener('click',()=>{if(touchDev&&document.documentElement.classList.contains('full'))setFull(true,true)});
+for(const ev of['gesturestart','gesturechange','gestureend'])document.addEventListener(ev,e=>e.preventDefault(),{passive:false});
+document.addEventListener('dblclick',e=>e.preventDefault(),{passive:false});
+document.addEventListener('touchmove',e=>{if(document.documentElement.classList.contains('full')&&e.touches.length>1)e.preventDefault()},{passive:false});
+$('wrap').addEventListener('touchmove',e=>{if(!e.target.closest('.ov'))e.preventDefault()},{passive:false});
+$('wrap').addEventListener('contextmenu',e=>e.preventDefault());
+addEventListener('orientationchange',()=>setTimeout(resize,300));
 function tone(f,d,type,v,slide=0,delay=0){const a=AC;if(!a||muted)return;const t=a.currentTime+delay,o=a.createOscillator(),g=a.createGain();o.type=type;o.frequency.setValueAtTime(f,t);if(slide)o.frequency.exponentialRampToValueAtTime(Math.max(30,f+slide),t+d);g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(g).connect(a.destination);o.start(t);o.stop(t+d+.05)}
 function noise(d,v,f,type='lowpass',delay=0){const a=AC;if(!a||muted)return;const t=a.currentTime+delay,n=Math.floor(a.sampleRate*d),b=a.createBuffer(1,n,a.sampleRate),ch=b.getChannelData(0);for(let i=0;i<n;i++)ch[i]=(Math.random()*2-1)*(1-i/n)**2;const s=a.createBufferSource();s.buffer=b;const fl=a.createBiquadFilter();fl.type=type;fl.frequency.value=f;const g=a.createGain();g.gain.value=v;s.connect(fl).connect(g).connect(a.destination);s.start(t)}
 function sfx(k,wx,wy){
