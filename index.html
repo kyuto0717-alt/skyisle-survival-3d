@@ -106,7 +106,7 @@ header{position:relative}.mute{position:absolute;right:14px;top:16px;font:800 14
         <p id="onMsg" class="sm"></p>
         <button class="go sub" id="lv">ルームを出る</button>
       </div>
-      <p id="sa" class="sm" hidden>このページのURLを友達に送って、同じルーム番号で参加してもらってね。ブラウザどうしを直接つなぐので、学校や会社のネットではつながらないことがあります。</p>
+      <p id="sa" class="sm" hidden>このページのURLを友達に送って、同じルーム番号で参加してもらってね。ホストの人は番号を送ったらすぐゲームの画面に戻ってね（ほかのアプリを開いたままだとつながりにくくなります）。学校や会社のネットではつながらないことがあります。</p>
       <p id="onErr" class="err" role="status"></p>
     </div>
     <div class="stages" id="stages"></div>
@@ -1449,7 +1449,9 @@ function peerLobby(){
 }
 function peerJoin(name,asHost){
   return new Promise((resolve,reject)=>{
-    const opts=Object.assign({debug:0},window.__PEEROPTS||{});
+    const opts=Object.assign({debug:0,config:{iceServers:[{urls:['stun:stun.l.google.com:19302','stun:stun1.l.google.com:19302']},
+      {urls:['turn:eu-0.turn.peerjs.com:3478','turn:us-0.turn.peerjs.com:3478'],username:'peerjs',credential:'peerjsp'},
+      {urls:['turn:openrelay.metered.ca:80','turn:openrelay.metered.ca:443','turn:openrelay.metered.ca:443?transport=tcp'],username:'openrelayproject',credential:'openrelayproject'}],sdpSemantics:'unified-plan'}},window.__PEEROPTS||{});
     let pr;try{pr=asHost?new Peer(PJ_PRE+name,opts):new Peer(opts)}catch(err){reject({code:'upstream_error'});return}
     let seen=new Map(),ka=null,myId=null,pres={},objs=new Map(),conns=new Map(),hostConn=null,listeners=[],errL=[],snap=Object.freeze([]),dead=false,settled=false,sendT=null,lastFwd=new Map();
     const mk=(pid,p)=>Object.freeze({peer:pid,by:null,isMe:pid===myId,sameTab:pid===myId,kind:'viewer',guest:false,presence:Object.freeze(p),updatedAt:Date.now()});
@@ -1458,8 +1460,11 @@ function peerJoin(name,asHost){
     const drop=pid=>{const o=objs.get(pid);if(o){objs.delete(pid);emit([],[o],[])}};
     const okObj=p=>p&&typeof p==='object'&&!Array.isArray(p)&&JSON.stringify(p).length<9000;
     const strip=p=>{const q=Object.assign({},p);delete q.i;delete q.a;return q};
-    const fail=code=>{if(settled)return;settled=true;clearTimeout(to);try{pr.destroy()}catch(err){}reject({code})};
-    const to=setTimeout(()=>fail('timeout'),15000);
+    const fail=(code,why)=>{if(settled)return;settled=true;clearTimeout(to);try{pr.destroy()}catch(err){}document.removeEventListener('visibilitychange',vis);reject({code,why})};
+    const to=setTimeout(()=>fail(myId?'timeout':'server'),25000);
+    const recon=()=>{if(dead||settled===false&&!myId)return;try{if(pr.disconnected&&!pr.destroyed)pr.reconnect()}catch(err){}};
+    const vis=()=>{if(!document.hidden)setTimeout(recon,300)};document.addEventListener('visibilitychange',vis);
+    pr.on('disconnected',()=>{if(!dead)setTimeout(recon,1500)});
     const api={name,
       presence:async patch=>{if(dead)return;for(const k in patch){if(patch[k]===null)delete pres[k];else pres[k]=patch[k]}if(myId)put(myId,JSON.parse(JSON.stringify(pres)));
         if(!sendT)sendT=setTimeout(()=>{sendT=null;if(dead)return;const m={t:'p',id:myId,p:pres};if(asHost){for(const c of conns.values())if(c.open)c.send(m)}else if(hostConn&&hostConn.open)hostConn.send(m)},0)},
@@ -1467,9 +1472,10 @@ function peerJoin(name,asHost){
       onPeers:(f,onErr)=>{listeners.push(f);if(onErr)errL.push(onErr);setTimeout(()=>{if(listeners.includes(f))f({peers:snap,joined:snap,left:[],updated:[]})},0);return()=>{listeners=listeners.filter(x=>x!==f)}},
       connected:()=>!dead,onConnection:f=>{setTimeout(()=>f(!dead),0);return()=>{}},
       emit:async()=>{},on:()=>()=>{},
-      leave:async()=>{if(dead)return;dead=true;listeners=[];clearInterval(ka);try{for(const c of conns.values())c.close();if(hostConn)hostConn.close();pr.destroy()}catch(err){}}};
-    const broken=()=>{if(dead)return;dead=true;clearInterval(ka);const e=errL.slice();listeners=[];for(const f of e)try{f({code:'upstream_error',message:'disconnected'})}catch(err){}};
-    pr.on('error',e=>{const t=e&&e.type;if(!settled)fail(t==='peer-unavailable'?'not_found':t==='unavailable-id'?'taken':t==='browser-incompatible'?'unsupported':'upstream_error');else if(!asHost&&t==='peer-unavailable')broken()});
+      leave:async()=>{if(dead)return;dead=true;listeners=[];clearInterval(ka);document.removeEventListener('visibilitychange',vis);try{for(const c of conns.values())c.close();if(hostConn)hostConn.close();pr.destroy()}catch(err){}}};
+    const broken=()=>{if(dead)return;dead=true;clearInterval(ka);document.removeEventListener('visibilitychange',vis);const e=errL.slice();listeners=[];for(const f of e)try{f({code:'upstream_error',message:'disconnected'})}catch(err){}};
+    pr.on('error',e=>{const t=e&&e.type;if(!settled)fail(t==='peer-unavailable'?'not_found':t==='unavailable-id'?'taken':t==='browser-incompatible'?'unsupported':t==='network'||t==='server-error'||t==='socket-error'||t==='socket-closed'?'server':'upstream_error',t);
+      else if(!asHost&&t==='peer-unavailable')broken();else if(asHost&&t==='unavailable-id')broken();else if(t==='network'||t==='socket-error'||t==='socket-closed'||t==='server-error')setTimeout(recon,3000)});
     pr.on('open',id=>{myId=id;
       if(asHost){objs.set(myId,mk(myId,{}));settled=true;clearTimeout(to);resolve(api);
         pr.on('connection',c=>{
@@ -1487,7 +1493,7 @@ function peerJoin(name,asHost){
           else if(m.t==='p'&&typeof m.id==='string'&&m.id!==myId&&okObj(m.p))put(m.id,m.p)
           else if(m.t==='x'&&typeof m.id==='string')drop(m.id)});
         const lost=()=>{if(dead)return;for(const pid of [...objs.keys()])if(pid!==myId)drop(pid);broken()};
-        hostConn.on('close',lost);ka=setInterval(()=>{if(hostConn.open)hostConn.send({t:'k'});if(Date.now()-(seen.get('h')||Date.now())>9000)lost()},2000);hostConn.on('error',()=>{if(!settled)fail('not_found');else lost()});
+        hostConn.on('close',lost);ka=setInterval(()=>{if(hostConn.open)hostConn.send({t:'k'});if(Date.now()-(seen.get('h')||Date.now())>9000)lost()},2000);hostConn.on('error',()=>{if(!settled)fail('p2p');else lost()});
       }});
   });
 }
@@ -1508,7 +1514,8 @@ async function enterRoom(code,asHost,tries=0){
   $('onErr').textContent=asHost?'ルームを作っています…':'ルームに入っています…';
   let r;try{r=await (NET.standalone?L.join('sky-'+code,asHost):L.join('sky-'+code))}catch(err){const c=err&&err.code;
     if(c==='taken'&&asHost&&tries<4)return enterRoom(String(ri(1000,9999)),true,tries+1);
-    $('onErr').textContent=c==='not_permitted'?'この画面ではルームを使えません。':c==='not_found'?'ルーム '+code+' が見つかりませんでした。番号を確かめてね（ホストがルームを作ってから参加してね）。':c==='unsupported'?'このブラウザではオンライン対戦ができません。':c==='timeout'?'つながるまでに時間がかかりすぎました。もう一度ためしてね。':'ルームに入れませんでした。もう一度ためしてね。';return}
+    if(NET.standalone&&!asHost&&(c==='timeout'||c==='p2p'||c==='server')&&tries<1){$('onErr').textContent='もう一度つないでいます…';return enterRoom(code,false,tries+1)}
+    $('onErr').textContent=c==='not_permitted'?'この画面ではルームを使えません。':c==='not_found'?'ルーム '+code+' が見つかりませんでした。番号を確かめてね。ホストの人がLINEなどに切りかえるとルームが止まることがあるので、ホストはゲーム画面に戻ってもらってから、もう一度参加してね。':c==='unsupported'?'このブラウザではオンライン対戦ができません。':c==='server'?'オンラインのサーバーにつながりませんでした。電波のいい所で、ページを開き直してためしてね。':c==='timeout'||c==='p2p'?'ルームは見つかったけど、ホストの端末とつながりませんでした。Wi-Fiとモバイル回線（4G/5G）を切りかえるか、みんな同じWi-Fiにつないでためしてね。':'ルームに入れませんでした（'+(err&&err.why||c||'不明')+'）。もう一度ためしてね。';return}
   Object.assign(NET,{room:r,code,role:asHost?'host':'guest',on:true,gid:0,hadHost:false,inp:{},q:[],lastS:null,memKey:''});
   $('onErr').textContent='';
   NET.unsub=r.onPeers(onRoomPeers,()=>{if(NET.room===r){$('onErr').textContent='ルームの接続が切れました。';leaveRoom()}});
